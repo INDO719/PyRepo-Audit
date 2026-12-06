@@ -1,9 +1,19 @@
 [tool.ruff]
 line-length = 88
 target-version = "py311"
+extend-exclude = ["data/sample_projects"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "src"
+strict = false
+warn_unused_ignores = true
+warn_return_any = true
+disallow_untyped_defs = true

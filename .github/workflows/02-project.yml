@@ -1,0 +1,90 @@
+name: 02 - Project CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_path:
+        description: "Repository path to audit"
+        required: false
+        default: "."
+      max_complexity:
+        description: "Cyclomatic complexity threshold"
+        required: false
+        default: "10"
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "src/**"
+      - "data/**"
+      - ".github/workflows/02-project.yml"
+
+jobs:
+  audit:
+    name: Run PyRepo Audit & Generate Reports
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Audit target repository
+        env:
+          PYTHONPATH: src
+        run: |
+          TARGET="${{ inputs.target_path || '.' }}"
+          MAX_C="${{ inputs.max_complexity || '10' }}"
+          python -m pyrepo_audit --target "$TARGET" --exclude data/sample_projects --output dist/repo-audit --max-complexity "$MAX_C" --fail-on none
+
+      - name: Audit benchmark sample projects
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m pyrepo_audit --target data/sample_projects/clean_service --output dist/sample-clean --fail-on none
+          python -m pyrepo_audit --target data/sample_projects/legacy_app --output dist/sample-legacy --fail-on none
+
+      - name: Publish Audit Report to Step Summary
+        shell: bash
+        run: |
+          cat dist/repo-audit/audit_report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "---" >> "$GITHUB_STEP_SUMMARY"
+          cat dist/sample-legacy/audit_report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Project Audit Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-audit-report
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  verify-artifact:
+    name: Verify Generated Audit Artifacts
+    needs: audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download Project Audit Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: project-audit-report
+          path: received/
+
+      - name: Validate report schemas and HTML/MD outputs
+        run: |
+          python scripts/verify_result.py received/repo-audit
+          python scripts/verify_result.py received/sample-clean
+          python scripts/verify_result.py received/sample-legacy
